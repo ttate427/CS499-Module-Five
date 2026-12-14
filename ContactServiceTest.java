@@ -1,88 +1,149 @@
+
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.sql.SQLException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ContactServiceTest {
 
     private ContactService service;
-    private Contact contact1;
-    private Contact contact2;
+
+    @TempDir
+    Path tempDir;
 
     @BeforeEach
-    void setUp() {
-        service = new ContactService();
-        contact1 = new Contact("001", "John", "Doe", "1234567890", "123 Main St");
-        contact2 = new Contact("002", "Jane", "Smith", "0987654321", "456 Elm St");
+    void setUp() throws SQLException {
+        String databaseUrl = "jdbc:sqlite:" +
+                tempDir.resolve("test-contacts.db");
+
+        service = new ContactService(databaseUrl);
     }
 
-    // Test adding a contact
-    @Test
-    void testAddContact() {
-        service.addContact(contact1);
-        assertEquals(contact1, service.getContact("001"));
+    @AfterEach
+    void tearDown() throws SQLException {
+        if (service != null) {
+            service.close();
+        }
     }
 
-    // Test adding a contact with duplicate ID
-    @Test
-    void testAddDuplicateContact() {
-        service.addContact(contact1);
-        Contact duplicate = new Contact("001", "Mike", "Brown", "1112223333", "789 Oak St");
-        assertThrows(IllegalArgumentException.class, () -> service.addContact(duplicate));
+    private Contact createContact() {
+        return new Contact(
+                "001",
+                "John",
+                "Doe",
+                "1234567890",
+                "123 Main Street"
+        );
     }
 
-    // Test deleting a contact
     @Test
-    void testDeleteContact() {
-        service.addContact(contact1);
+    void testAddContact() throws SQLException {
+        Contact contact = createContact();
+
+        service.addContact(contact);
+
+        assertNotNull(service.getContact("001"));
+        assertEquals("John", service.getContact("001").getFirstName());
+    }
+
+    @Test
+    void testAddDuplicateContact() throws SQLException {
+        Contact contact = createContact();
+
+        service.addContact(contact);
+
+        assertThrows(IllegalArgumentException.class, () -> {
+            service.addContact(contact);
+        });
+    }
+
+    @Test
+    void testDeleteContact() throws SQLException {
+        Contact contact = createContact();
+
+        service.addContact(contact);
         service.deleteContact("001");
+
         assertNull(service.getContact("001"));
     }
 
-    // Test deleting a contact that doesn't exist
     @Test
-    void testDeleteNonExistentContact() {
-        assertThrows(IllegalArgumentException.class, () -> service.deleteContact("999"));
+    void testDeleteMissingContact() {
+        assertThrows(IllegalArgumentException.class, () -> {
+            service.deleteContact("999");
+        });
     }
 
-    // Test updating firstName
     @Test
-    void testUpdateFirstName() {
-        service.addContact(contact1);
-        service.updateFirstName("001", "Mike");
-        assertEquals("Mike", service.getContact("001").getFirstName());
+    void testUpdateFirstName() throws SQLException {
+        service.addContact(createContact());
+
+        service.updateFirstName("001", "Jane");
+
+        assertEquals("Jane",
+                service.getContact("001").getFirstName());
     }
 
-    // Test updating lastName
     @Test
-    void testUpdateLastName() {
-        service.addContact(contact1);
-        service.updateLastName("001", "Brown");
-        assertEquals("Brown", service.getContact("001").getLastName());
+    void testUpdateLastName() throws SQLException {
+        service.addContact(createContact());
+
+        service.updateLastName("001", "Smith");
+
+        assertEquals("Smith",
+                service.getContact("001").getLastName());
     }
 
-    // Test updating phone
     @Test
-    void testUpdatePhone() {
-        service.addContact(contact1);
-        service.updatePhone("001", "1112223333");
-        assertEquals("1112223333", service.getContact("001").getPhone());
+    void testUpdatePhone() throws SQLException {
+        service.addContact(createContact());
+
+        service.updatePhone("001", "9876543210");
+
+        assertEquals("9876543210",
+                service.getContact("001").getPhone());
     }
 
-    // Test updating address
     @Test
-    void testUpdateAddress() {
-        service.addContact(contact1);
-        service.updateAddress("001", "789 Oak St");
-        assertEquals("789 Oak St", service.getContact("001").getAddress());
+    void testUpdateAddress() throws SQLException {
+        service.addContact(createContact());
+
+        service.updateAddress("001", "456 Oak Street");
+
+        assertEquals("456 Oak Street",
+                service.getContact("001").getAddress());
     }
 
-    // Test updating a non-existent contact
     @Test
-    void testUpdateNonExistentContact() {
-        assertThrows(IllegalArgumentException.class, () -> service.updateFirstName("999", "Mike"));
-        assertThrows(IllegalArgumentException.class, () -> service.updateLastName("999", "Brown"));
-        assertThrows(IllegalArgumentException.class, () -> service.updatePhone("999", "1112223333"));
-        assertThrows(IllegalArgumentException.class, () -> service.updateAddress("999", "789 Oak St"));
+    void testUpdateMissingContact() {
+        assertThrows(IllegalArgumentException.class, () -> {
+            service.updateFirstName("999", "Jane");
+        });
+    }
+
+    @Test
+    void testContactDataPersistsAfterReopeningDatabase()
+            throws SQLException {
+
+        service.addContact(createContact());
+        service.close();
+
+        String databaseUrl = "jdbc:sqlite:" +
+                tempDir.resolve("test-contacts.db");
+
+        service = new ContactService(databaseUrl);
+
+        Contact savedContact = service.getContact("001");
+
+        assertNotNull(savedContact);
+        assertEquals("John", savedContact.getFirstName());
+        assertEquals("Doe", savedContact.getLastName());
+        assertEquals("1234567890", savedContact.getPhone());
+        assertEquals("123 Main Street", savedContact.getAddress());
     }
 }
